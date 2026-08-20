@@ -1,0 +1,664 @@
+<!DOCTYPE html>:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1"
+  >
+
+  <title>Ender Dragon Survival</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #090511;
+      color: white;
+      font-family: Arial, sans-serif;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #menu {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: grid;
+      place-content: center;
+      gap: 15px;
+      padding: 25px;
+      text-align: center;
+      background: rgb(5 3 12 / 85%);
+    }
+
+    h1 {
+      margin: 0;
+      color: #c56cff;
+      font-size: clamp(30px, 7vw, 65px);
+      text-shadow: 0 0 20px #7e22ce;
+    }
+
+    p {
+      margin: 0;
+      font-size: clamp(16px, 3vw, 22px);
+    }
+
+    button {
+      border: 2px solid #c56cff;
+      border-radius: 12px;
+      padding: 13px 22px;
+      background: #531486;
+      color: white;
+      font-size: 21px;
+      font-weight: bold;
+    }
+
+    #controls {
+      position: fixed;
+      bottom: 15px;
+      left: 15px;
+      z-index: 3;
+      width: 150px;
+      height: 150px;
+      opacity: 0.75;
+    }
+
+    .control {
+      position: absolute;
+      width: 50px;
+      height: 50px;
+      padding: 0;
+      background: #38204f;
+      font-size: 24px;
+    }
+
+    #up {
+      top: 0;
+      left: 50px;
+    }
+
+    #left {
+      top: 50px;
+      left: 0;
+    }
+
+    #right {
+      top: 50px;
+      left: 100px;
+    }
+
+    #down {
+      top: 100px;
+      left: 50px;
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="menu">
+    <h1 id="title">ENDER DRAGON SURVIVAL</h1>
+    <p id="message">Survive the Ender Breath for 60 seconds!</p>
+    <p>Use WASD, arrow keys, or the touch controls.</p>
+    <button id="playButton">PLAY</button>
+  </div>
+
+  <div id="controls">
+    <button class="control" id="up">▲</button>
+    <button class="control" id="left">◀</button>
+    <button class="control" id="right">▶</button>
+    <button class="control" id="down">▼</button>
+  </div>
+
+  <script>
+    const canvas = document.querySelector("#game");
+    const ctx = canvas.getContext("2d");
+
+    const menu = document.querySelector("#menu");
+    const title = document.querySelector("#title");
+    const message = document.querySelector("#message");
+    const playButton = document.querySelector("#playButton");
+
+    const keys = {};
+    const breaths = [];
+    const particles = [];
+    const stars = [];
+
+    let width;
+    let height;
+    let running = false;
+    let lastTime = 0;
+    let gameTime = 0;
+    let fireTimer = 0;
+
+    const player = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 18,
+      health: 100,
+      hitFlash: 0
+    };
+
+    const dragon = {
+      x: 0,
+      y: 80,
+      animation: 0
+    };
+
+    function resize() {
+      const pixelRatio = Math.min(devicePixelRatio || 1, 2);
+
+      width = innerWidth;
+      height = innerHeight;
+
+      canvas.width = width * pixelRatio;
+      canvas.height = height * pixelRatio;
+
+      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+
+      if (stars.length === 0) {
+        for (let i = 0; i < 100; i++) {
+          stars.push({
+            x: Math.random(),
+            y: Math.random(),
+            size: 1 + Math.random() * 2
+          });
+        }
+      }
+    }
+
+    addEventListener("resize", resize);
+    resize();
+
+    addEventListener("keydown", event => {
+      keys[event.key.toLowerCase()] = true;
+
+      if (event.key.startsWith("Arrow")) {
+        event.preventDefault();
+      }
+    });
+
+    addEventListener("keyup", event => {
+      keys[event.key.toLowerCase()] = false;
+    });
+
+    function addTouchControl(buttonId, keyName) {
+      const button = document.querySelector(buttonId);
+
+      function press(event) {
+        event.preventDefault();
+        keys[keyName] = true;
+      }
+
+      function release(event) {
+        event.preventDefault();
+        keys[keyName] = false;
+      }
+
+      button.addEventListener("pointerdown", press);
+      button.addEventListener("pointerup", release);
+      button.addEventListener("pointercancel", release);
+      button.addEventListener("pointerleave", release);
+    }
+
+    addTouchControl("#up", "arrowup");
+    addTouchControl("#down", "arrowdown");
+    addTouchControl("#left", "arrowleft");
+    addTouchControl("#right", "arrowright");
+
+    function startGame() {
+      player.x = width / 2;
+      player.y = height * 0.78;
+      player.vx = 0;
+      player.vy = 0;
+      player.health = 100;
+      player.hitFlash = 0;
+
+      dragon.x = width / 2;
+
+      breaths.length = 0;
+      particles.length = 0;
+
+      gameTime = 0;
+      fireTimer = 0;
+      running = true;
+      lastTime = performance.now();
+
+      menu.style.display = "none";
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    playButton.addEventListener("click", startGame);
+
+    function fireBreath() {
+      // Breath becomes faster as the game continues.
+      const projectileSpeed = 400 + gameTime * 3.5;
+
+      const distance = Math.hypot(
+        player.x - dragon.x,
+        player.y - dragon.y
+      );
+
+      const leadTime = Math.min(
+        0.65,
+        distance / projectileSpeed
+      );
+
+      // Predictive aiming: aim ahead of the moving player.
+      const aimX =
+        player.x +
+        player.vx * leadTime * 0.85 +
+        (Math.random() - 0.5) * 28;
+
+      const aimY =
+        player.y +
+        player.vy * leadTime * 0.85 +
+        (Math.random() - 0.5) * 28;
+
+      const dx = aimX - dragon.x;
+      const dy = aimY - dragon.y;
+      const length = Math.hypot(dx, dy) || 1;
+
+      breaths.push({
+        x: dragon.x,
+        y: dragon.y + 25,
+        vx: (dx / length) * projectileSpeed,
+        vy: (dy / length) * projectileSpeed,
+        radius: 10 + Math.random() * 6
+      });
+    }
+
+    function createParticles(x, y, color, amount = 12) {
+      for (let i = 0; i < amount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 40 + Math.random() * 150;
+
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: 0.5 + Math.random() * 0.5,
+          color
+        });
+      }
+    }
+
+    function update(deltaTime) {
+      gameTime += deltaTime;
+      dragon.animation += deltaTime;
+
+      player.hitFlash = Math.max(
+        0,
+        player.hitFlash - deltaTime
+      );
+
+      dragon.x =
+        width / 2 +
+        Math.sin(dragon.animation * 0.9) *
+        Math.min(width * 0.34, 280);
+
+      dragon.y =
+        70 + Math.sin(dragon.animation * 2) * 12;
+
+      let moveX =
+        (keys.arrowright || keys.d ? 1 : 0) -
+        (keys.arrowleft || keys.a ? 1 : 0);
+
+      let moveY =
+        (keys.arrowdown || keys.s ? 1 : 0) -
+        (keys.arrowup || keys.w ? 1 : 0);
+
+      if (moveX !== 0 && moveY !== 0) {
+        moveX *= 0.707;
+        moveY *= 0.707;
+      }
+
+      const playerSpeed = 300;
+
+      player.vx = moveX * playerSpeed;
+      player.vy = moveY * playerSpeed;
+
+      player.x += player.vx * deltaTime;
+      player.y += player.vy * deltaTime;
+
+      player.x = Math.max(
+        25,
+        Math.min(width - 25, player.x)
+      );
+
+      player.y = Math.max(
+        height * 0.32,
+        Math.min(height - 28, player.y)
+      );
+
+      /*
+        Fast fire rate:
+        Starts at one shot every 0.24 seconds.
+        Reaches one shot every 0.12 seconds near the end.
+      */
+      fireTimer -= deltaTime;
+
+      if (fireTimer <= 0) {
+        fireBreath();
+        fireTimer = Math.max(
+          0.08,
+          0.24 - gameTime * 0.002
+        );
+      }
+
+      for (let i = breaths.length - 1; i >= 0; i--) {
+        const breath = breaths[i];
+
+        breath.x += breath.vx * deltaTime;
+        breath.y += breath.vy * deltaTime;
+
+        const hitDistance = Math.hypot(
+          breath.x - player.x,
+          breath.y - player.y
+        );
+
+        if (
+          hitDistance <
+          breath.radius + player.radius
+        ) {
+          player.health = Math.max(
+            0,
+            player.health - 12
+          );
+
+          player.hitFlash = 0.2;
+
+          createParticles(
+            breath.x,
+            breath.y,
+            "#e45cff"
+          );
+
+          breaths.splice(i, 1);
+          continue;
+        }
+
+        if (
+          breath.x < -50 ||
+          breath.x > width + 50 ||
+          breath.y < -50 ||
+          breath.y > height + 50
+        ) {
+          breaths.splice(i, 1);
+        }
+      }
+
+      for (
+        let i = particles.length - 1;
+        i >= 0;
+        i--
+      ) {
+        const particle = particles[i];
+
+        particle.x += particle.vx * deltaTime;
+        particle.y += particle.vy * deltaTime;
+        particle.life -= deltaTime;
+
+        if (particle.life <= 0) {
+          particles.splice(i, 1);
+        }
+      }
+
+      if (player.health <= 0) {
+        finishGame(false);
+      } else if (gameTime >= 60) {
+        finishGame(true);
+      }
+    }
+
+    function finishGame(playerWon) {
+      running = false;
+
+      createParticles(
+        player.x,
+        player.y,
+        playerWon ? "#72ff78" : "#e45cff",
+        40
+      );
+
+      setTimeout(() => {
+        menu.style.display = "grid";
+
+        title.textContent = playerWon
+          ? "YOU SURVIVED!"
+          : "GAME OVER";
+
+        message.textContent = playerWon
+          ? "You survived the Ender Dragon!"
+          : "The Ender Breath got you. Try again!";
+
+        playButton.textContent = "PLAY AGAIN";
+      }, 400);
+    }
+
+    function drawRectangle(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(
+        x - w / 2,
+        y - h / 2,
+        w,
+        h
+      );
+    }
+
+    function drawDragon() {
+      ctx.save();
+      ctx.translate(dragon.x, dragon.y);
+
+      const wingMovement =
+        Math.sin(dragon.animation * 8) * 12;
+
+      ctx.fillStyle = "#25152f";
+
+      ctx.beginPath();
+      ctx.moveTo(-25, 0);
+      ctx.lineTo(-115, -28 - wingMovement);
+      ctx.lineTo(-68, 18);
+      ctx.lineTo(-28, 20);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(25, 0);
+      ctx.lineTo(115, -28 - wingMovement);
+      ctx.lineTo(68, 18);
+      ctx.lineTo(28, 20);
+      ctx.fill();
+
+      drawRectangle(0, 0, 65, 30, "#17121d");
+      drawRectangle(0, 25, 38, 28, "#22142c");
+      drawRectangle(-10, 23, 9, 6, "#d45cff");
+      drawRectangle(10, 23, 9, 6, "#d45cff");
+      drawRectangle(0, -20, 30, 20, "#16111c");
+
+      ctx.restore();
+    }
+
+    function drawPlayer() {
+      ctx.save();
+      ctx.translate(player.x, player.y);
+
+      if (player.hitFlash > 0) {
+        ctx.globalAlpha = 0.35;
+      }
+
+      drawRectangle(0, 10, 31, 38, "#269b5b");
+      drawRectangle(0, -18, 28, 28, "#bd825e");
+      drawRectangle(-18, 12, 7, 32, "#6ee7a2");
+      drawRectangle(18, 12, 7, 32, "#6ee7a2");
+      drawRectangle(-8, -20, 4, 4, "#28202d");
+      drawRectangle(8, -20, 4, 4, "#28202d");
+
+      ctx.restore();
+    }
+
+    function drawBreath(breath) {
+      const glow = ctx.createRadialGradient(
+        breath.x,
+        breath.y,
+        2,
+        breath.x,
+        breath.y,
+        breath.radius * 2.2
+      );
+
+      glow.addColorStop(0, "white");
+      glow.addColorStop(0.25, "#df65ff");
+      glow.addColorStop(1, "rgb(111 0 170 / 0%)");
+
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(
+        breath.x,
+        breath.y,
+        breath.radius * 2.2,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, width, height);
+
+      const background =
+        ctx.createLinearGradient(0, 0, 0, height);
+
+      background.addColorStop(0, "#080510");
+      background.addColorStop(1, "#1b0b2b");
+
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, width, height);
+
+      for (const star of stars) {
+        ctx.fillStyle = "rgb(181 105 255 / 65%)";
+        ctx.fillRect(
+          star.x * width,
+          star.y * height,
+          star.size,
+          star.size
+        );
+      }
+
+      ctx.fillStyle = "#15101a";
+      ctx.fillRect(
+        0,
+        height * 0.87,
+        width,
+        height * 0.13
+      );
+
+      drawDragon();
+
+      for (const breath of breaths) {
+        drawBreath(breath);
+      }
+
+      drawPlayer();
+
+      for (const particle of particles) {
+        ctx.globalAlpha = Math.max(0, particle.life);
+        ctx.fillStyle = particle.color;
+
+        ctx.fillRect(
+          particle.x,
+          particle.y,
+          5,
+          5
+        );
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.font = "bold 22px Arial";
+      ctx.fillStyle = "white";
+
+      ctx.fillText(
+        "TIME: " + Math.max(0, Math.ceil(60 - gameTime)),
+        22,
+        35
+      );
+
+      ctx.fillText("HEALTH", 22, 68);
+
+      const healthBarWidth =
+        Math.min(220, width - 140);
+
+      ctx.fillStyle = "#3b263f";
+      ctx.fillRect(
+        115,
+        51,
+        healthBarWidth,
+        20
+      );
+
+      ctx.fillStyle =
+        player.health > 30 ? "#42e06f" : "#ff4057";
+
+      ctx.fillRect(
+        115,
+        51,
+        healthBarWidth * (player.health / 100),
+        20
+      );
+    }
+
+    function gameLoop(currentTime) {
+      const deltaTime = Math.min(
+        (currentTime - lastTime) / 1000,
+        0.034
+      );
+
+      lastTime = currentTime;
+
+      if (running) {
+        update(deltaTime);
+      }
+
+      draw();
+
+      if (running) {
+        requestAnimationFrame(gameLoop);
+      }
+    }
+
+    draw();
+  </script>
+</body>
+</html>
+```<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="./style.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pen</title>
+  </head>
+  <body>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
